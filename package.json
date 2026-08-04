@@ -1,0 +1,37 @@
+{
+  "name": "comment-widget",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./api/comments": {
+      "types": "./dist/api/comments.d.ts",
+      "default": "./dist/api/comments.js"
+    },
+    "./api/clear": {
+      "types": "./dist/api/clear.d.ts",
+      "default": "./dist/api/clear.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "tsc"
+  },
+  "peerDependencies": {
+    "@upstash/redis": ">=1.0.0",
+    "next": ">=14.0.0",
+    "react": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "@types/react": "^19.0.0",
+    "typescript": "^5.0.0"
+  }
+}

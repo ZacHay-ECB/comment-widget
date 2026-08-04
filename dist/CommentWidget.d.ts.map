@@ -1,1 +1,0 @@
-{"version":3,"file":"CommentWidget.d.ts","sourceRoot":"","sources":["../src/CommentWidget.tsx"],"names":[],"mappings":"AAiPA,MAAM,MAAM,kBAAkB,GAAG;IAC/B,uFAAuF;IACvF,WAAW,CAAC,EAAE,MAAM,CAAA;IACpB,+DAA+D;IAC/D,OAAO,CAAC,EAAE,MAAM,CAAA;CACjB,CAAA;AAED,wBAAgB,aAAa,CAAC,EAC5B,WAAuB,EACvB,OAAyB,GAC1B,GAAE,kBAAuB,+BA0KzB"}

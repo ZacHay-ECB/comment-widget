@@ -22,7 +22,7 @@
   ],
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "tsc"
+    "prepare": "tsc"
   },
   "peerDependencies": {
     "@upstash/redis": ">=1.0.0",

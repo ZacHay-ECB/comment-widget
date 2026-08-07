@@ -61,6 +61,7 @@ export { DELETE } from "comment-widget/api/clear"
 |---|---|---|
 | `KV_REST_API_URL` | Yes | Upstash Redis REST URL |
 | `KV_REST_API_TOKEN` | Yes | Upstash Redis REST token |
+| `COMMENT_NAMESPACE` | No | Key prefix to isolate comments per app when sharing one Upstash instance (default: `"default"`) |
 | `COMMENT_WEBHOOK_URL` | No | Teams incoming webhook URL for notifications |
 
 ## Props

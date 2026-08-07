@@ -15,8 +15,12 @@ export type Comment = {
   resolvedAt?: string
 }
 
+function getNamespace() {
+  return process.env.COMMENT_NAMESPACE || "default"
+}
+
 function commentKey(page: string) {
-  return `comments:${page}`
+  return `comments:${getNamespace()}:${page}`
 }
 
 function uuid(): string {
@@ -38,7 +42,7 @@ export async function getComments(page: string): Promise<Comment[]> {
 
 export async function getAllComments(): Promise<Comment[]> {
   const redis = createRedis()
-  const keys = await redis.keys("comments:*")
+  const keys = await redis.keys(`comments:${getNamespace()}:*`)
   if (keys.length === 0) return []
   const all: Comment[] = []
   for (const key of keys) {
@@ -93,7 +97,7 @@ export async function clearComments(page?: string): Promise<{ cleared: string; c
     await redis.del(commentKey(page))
     return { cleared: page }
   }
-  const keys = await redis.keys("comments:*")
+  const keys = await redis.keys(`comments:${getNamespace()}:*`)
   if (keys.length > 0) {
     await Promise.all(keys.map((k) => redis.del(k)))
   }

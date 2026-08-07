@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json()
-  const { page, author, text, selector, xPercent, yOffset, parentId } = body
+  const { page, author, text, selector, xPercent, yOffset, parentId, yOffsetWithin, anchorText, anchorTextContext } = body
 
   if (!page || !author || !text) {
     return NextResponse.json({ error: "page, author, text required" }, { status: 400 })
@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
     xPercent ?? 50,
     yOffset ?? 0,
     parentId ?? null,
+    { yOffsetWithin, anchorText, anchorTextContext },
   )
 
   // Fire webhook notification if configured

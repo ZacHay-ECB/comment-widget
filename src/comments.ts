@@ -13,6 +13,10 @@ export type Comment = {
   resolved?: boolean
   resolvedBy?: string
   resolvedAt?: string
+  // Hybrid anchoring (v2) — all optional for backward compat with existing comments
+  yOffsetWithin?: number
+  anchorText?: string | null
+  anchorTextContext?: string | null
 }
 
 function getNamespace() {
@@ -60,6 +64,11 @@ export async function addComment(
   xPercent: number,
   yOffset: number,
   parentId: string | null,
+  anchorExtra?: {
+    yOffsetWithin?: number
+    anchorText?: string | null
+    anchorTextContext?: string | null
+  },
 ): Promise<Comment> {
   const redis = createRedis()
   const comment: Comment = {
@@ -72,6 +81,9 @@ export async function addComment(
     yOffset,
     createdAt: new Date().toISOString(),
     parentId,
+    ...(anchorExtra?.yOffsetWithin !== undefined && { yOffsetWithin: anchorExtra.yOffsetWithin }),
+    ...(anchorExtra?.anchorText && { anchorText: anchorExtra.anchorText }),
+    ...(anchorExtra?.anchorTextContext && { anchorTextContext: anchorExtra.anchorTextContext }),
   }
   const existing = await getComments(page)
   existing.push(comment)

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { usePathname } from "next/navigation"
+import { captureAnchor, resolveAnchor, type AnchorData, type ResolvedPosition } from "./anchor"
 
 type Comment = {
   id: string
@@ -16,6 +17,9 @@ type Comment = {
   resolved?: boolean
   resolvedBy?: string
   resolvedAt?: string
+  yOffsetWithin?: number
+  anchorText?: string | null
+  anchorTextContext?: string | null
 }
 
 const AUTHOR_KEY = "comment-author"
@@ -32,11 +36,13 @@ function setStoredAuthor(name: string) {
 
 function CommentPin({
   thread,
+  position,
   onOpen,
   isOpen,
   accentColor,
 }: {
   thread: Comment[]
+  position: ResolvedPosition
   onOpen: () => void
   isOpen: boolean
   accentColor: string
@@ -44,11 +50,12 @@ function CommentPin({
   const root = thread[0]
   const replyCount = thread.length - 1
   const resolved = !!root.resolved
-  const pinColor = resolved ? "#9ca3af" : accentColor
+  const isOrphaned = position.status === "orphaned"
+  const pinColor = isOrphaned ? "#f59e0b" : resolved ? "#9ca3af" : accentColor
   return (
     <div
       className="absolute z-40 -translate-x-1/2 -translate-y-full group"
-      style={{ left: `${root.xPercent}%`, top: root.yOffset, opacity: resolved ? 0.5 : 1 }}
+      style={{ left: `${position.xPercent}%`, top: position.pageY, opacity: resolved ? 0.5 : 1 }}
     >
       <button
         onClick={onOpen}
@@ -57,7 +64,7 @@ function CommentPin({
           backgroundColor: pinColor,
           transform: isOpen ? "scale(1.1)" : undefined,
         }}
-        title={`${resolved ? "[Resolved] " : ""}${root.author}: ${root.text}`}
+        title={`${isOrphaned ? "[Unanchored] " : ""}${resolved ? "[Resolved] " : ""}${root.author}: ${root.text}`}
       >
         {resolved ? "\u2713" : replyCount > 0 ? replyCount + 1 : ""}
       </button>
@@ -73,12 +80,14 @@ function CommentPin({
 
 function ThreadPanel({
   thread,
+  position,
   onClose,
   onReply,
   onResolve,
   accentColor,
 }: {
   thread: Comment[]
+  position: ResolvedPosition
   onClose: () => void
   onReply: (text: string, author: string) => Promise<void> | void
   onResolve: (resolved: boolean) => Promise<void> | void
@@ -103,12 +112,13 @@ function ThreadPanel({
   return (
     <div
       className="absolute z-50 -translate-x-1/2"
-      style={{ left: `${root.xPercent}%`, top: root.yOffset + 8 }}
+      style={{ left: `${position.xPercent}%`, top: position.pageY + 8 }}
     >
       <div className="bg-white border border-gray-200 rounded-xl shadow-2xl w-80 max-h-96 flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-gray-50">
           <span className="text-xs text-gray-500 font-medium">
             {thread.length} {thread.length === 1 ? "comment" : "comments"}
+            {position.status === "orphaned" && " (unanchored)"}
           </span>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">
             &times;
@@ -290,7 +300,7 @@ export function CommentWidget({
   const [comments, setComments] = useState<Comment[]>([])
   const [mode, setMode] = useState<"off" | "placing">("off")
   const [openThreadId, setOpenThreadId] = useState<string | null>(null)
-  const [newPin, setNewPin] = useState<{ xPercent: number; yOffset: number } | null>(null)
+  const [newPin, setNewPin] = useState<(AnchorData & { yOffset: number }) | null>(null)
   const [pinFilter, setPinFilter] = useState<"all" | "open" | "hidden">("all")
 
   const loadComments = useCallback(async () => {
@@ -317,11 +327,9 @@ export function CommentWidget({
       e.preventDefault()
       e.stopPropagation()
 
-      const bodyRect = document.body.getBoundingClientRect()
-      const xPercent = Math.round(((e.pageX) / bodyRect.width) * 1000) / 10
-      const yOffset = e.pageY
+      const anchor = captureAnchor(e)
 
-      setNewPin({ xPercent, yOffset })
+      setNewPin({ ...anchor, yOffset: e.pageY })
       setMode("off")
     }
     document.addEventListener("click", handleClick, true)
@@ -337,9 +345,12 @@ export function CommentWidget({
         page: pathname,
         author,
         text,
-        selector: "body",
+        selector: newPin.selector,
         xPercent: newPin.xPercent,
         yOffset: newPin.yOffset,
+        yOffsetWithin: newPin.yOffsetWithin,
+        anchorText: newPin.anchorText,
+        anchorTextContext: newPin.anchorTextContext,
         parentId: null,
       }),
     })
@@ -362,6 +373,9 @@ export function CommentWidget({
         selector: parent.selector,
         xPercent: parent.xPercent,
         yOffset: parent.yOffset,
+        yOffsetWithin: parent.yOffsetWithin,
+        anchorText: parent.anchorText,
+        anchorTextContext: parent.anchorTextContext,
         parentId,
       }),
     })
@@ -399,6 +413,22 @@ export function CommentWidget({
 
   const visibleThreads =
     pinFilter === "all" ? threads : pinFilter === "open" ? openThreads : []
+
+  // Resolve positions for all visible threads
+  const resolvedPositions = useRef(new Map<string, ResolvedPosition>())
+  // Recompute when comments change
+  useEffect(() => {
+    const map = new Map<string, ResolvedPosition>()
+    for (const thread of threads) {
+      const root = thread[0]
+      map.set(root.id, resolveAnchor(root))
+    }
+    resolvedPositions.current = map
+  }, [comments]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function getPosition(rootId: string): ResolvedPosition {
+    return resolvedPositions.current.get(rootId) ?? { xPercent: 50, pageY: 0, status: "orphaned" }
+  }
 
   return (
     <div data-comment-widget>
@@ -472,27 +502,32 @@ export function CommentWidget({
         </div>
       )}
 
-      {visibleThreads.map((thread) => (
-        <div key={thread[0].id}>
-          <CommentPin
-            thread={thread}
-            isOpen={openThreadId === thread[0].id}
-            onOpen={() =>
-              setOpenThreadId(openThreadId === thread[0].id ? null : thread[0].id)
-            }
-            accentColor={accentColor}
-          />
-          {openThreadId === thread[0].id && (
-            <ThreadPanel
+      {visibleThreads.map((thread) => {
+        const pos = getPosition(thread[0].id)
+        return (
+          <div key={thread[0].id}>
+            <CommentPin
               thread={thread}
-              onClose={() => setOpenThreadId(null)}
-              onReply={(text, author) => submitReply(thread[0].id, text, author)}
-              onResolve={(resolved) => toggleResolve(thread[0].id, resolved)}
+              position={pos}
+              isOpen={openThreadId === thread[0].id}
+              onOpen={() =>
+                setOpenThreadId(openThreadId === thread[0].id ? null : thread[0].id)
+              }
               accentColor={accentColor}
             />
-          )}
-        </div>
-      ))}
+            {openThreadId === thread[0].id && (
+              <ThreadPanel
+                thread={thread}
+                position={pos}
+                onClose={() => setOpenThreadId(null)}
+                onReply={(text, author) => submitReply(thread[0].id, text, author)}
+                onResolve={(resolved) => toggleResolve(thread[0].id, resolved)}
+                accentColor={accentColor}
+              />
+            )}
+          </div>
+        )
+      })}
 
       {newPin && (
         <NewCommentForm

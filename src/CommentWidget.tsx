@@ -291,7 +291,7 @@ export function CommentWidget({
   const [mode, setMode] = useState<"off" | "placing">("off")
   const [openThreadId, setOpenThreadId] = useState<string | null>(null)
   const [newPin, setNewPin] = useState<{ xPercent: number; yOffset: number } | null>(null)
-  const [showPins, setShowPins] = useState(true)
+  const [pinFilter, setPinFilter] = useState<"all" | "open" | "hidden">("all")
 
   const loadComments = useCallback(async () => {
     const res = await fetch(`${apiPath}?page=${encodeURIComponent(pathname)}`)
@@ -391,22 +391,56 @@ export function CommentWidget({
     return [root, ...replies]
   })
 
-  const commentCount = comments.length
+  const openThreads = threads.filter((t) => !t[0].resolved)
+  const resolvedThreads = threads.filter((t) => !!t[0].resolved)
+  const openCount = openThreads.length
+  const resolvedCount = resolvedThreads.length
+  const hasComments = threads.length > 0
+
+  const visibleThreads =
+    pinFilter === "all" ? threads : pinFilter === "open" ? openThreads : []
 
   return (
     <div data-comment-widget>
       <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2">
-        {commentCount > 0 && (
-          <button
-            onClick={() => setShowPins(!showPins)}
-            className={`h-10 px-3 rounded-full text-xs font-medium shadow-lg transition-colors ${
-              showPins
-                ? "bg-white text-gray-700 border border-gray-200"
-                : "bg-gray-200 text-gray-500"
-            }`}
-          >
-            {showPins ? `${commentCount} comment${commentCount !== 1 ? "s" : ""}` : "Show comments"}
-          </button>
+        {hasComments && pinFilter !== "hidden" && (
+          <div className="h-10 px-3 rounded-full text-xs font-medium shadow-lg bg-white text-gray-700 border border-gray-200 flex items-center gap-2">
+            <span>{openCount} open</span>
+            {resolvedCount > 0 && (
+              <span className="text-gray-400">{resolvedCount} resolved</span>
+            )}
+          </div>
+        )}
+        {hasComments && (
+          <div className="flex items-center bg-white border border-gray-200 rounded-full shadow-lg overflow-hidden h-10">
+            <button
+              onClick={() => setPinFilter("all")}
+              className={`px-3 h-full text-xs font-medium transition-colors ${
+                pinFilter === "all" ? "bg-gray-100 text-gray-900" : "text-gray-500 hover:text-gray-700"
+              }`}
+              title="Show all comments"
+            >
+              All
+            </button>
+            <button
+              onClick={() => setPinFilter("open")}
+              className={`px-3 h-full text-xs font-medium transition-colors ${
+                pinFilter === "open" ? "bg-gray-100 text-gray-900" : "text-gray-500 hover:text-gray-700"
+              }`}
+              title="Hide resolved comments"
+            >
+              Open
+            </button>
+            <button
+              onClick={() => setPinFilter("hidden")}
+              className={`px-3 h-full text-xs font-medium transition-colors ${
+                pinFilter === "hidden" ? "bg-gray-100 text-gray-900" : "text-gray-500 hover:text-gray-700"
+              }`}
+              title="Hide all comments"
+            >
+              Hide
+            </button>
+          </div>
         )}
         <button
           onClick={() => {
@@ -438,7 +472,7 @@ export function CommentWidget({
         </div>
       )}
 
-      {showPins && threads.map((thread) => (
+      {visibleThreads.map((thread) => (
         <div key={thread[0].id}>
           <CommentPin
             thread={thread}

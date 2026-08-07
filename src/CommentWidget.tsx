@@ -13,6 +13,9 @@ type Comment = {
   yOffset: number
   createdAt: string
   parentId: string | null
+  resolved?: boolean
+  resolvedBy?: string
+  resolvedAt?: string
 }
 
 const AUTHOR_KEY = "comment-author"
@@ -40,25 +43,27 @@ function CommentPin({
 }) {
   const root = thread[0]
   const replyCount = thread.length - 1
+  const resolved = !!root.resolved
+  const pinColor = resolved ? "#9ca3af" : accentColor
   return (
     <div
       className="absolute z-40 -translate-x-1/2 -translate-y-full group"
-      style={{ left: `${root.xPercent}%`, top: root.yOffset }}
+      style={{ left: `${root.xPercent}%`, top: root.yOffset, opacity: resolved ? 0.5 : 1 }}
     >
       <button
         onClick={onOpen}
         className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shadow-lg transition-transform hover:scale-110"
         style={{
-          backgroundColor: accentColor,
+          backgroundColor: pinColor,
           transform: isOpen ? "scale(1.1)" : undefined,
         }}
-        title={`${root.author}: ${root.text}`}
+        title={`${resolved ? "[Resolved] " : ""}${root.author}: ${root.text}`}
       >
-        {replyCount > 0 ? replyCount + 1 : ""}
+        {resolved ? "\u2713" : replyCount > 0 ? replyCount + 1 : ""}
       </button>
       <div
         className="w-0 h-0 border-l-4 border-r-4 border-t-[6px] border-l-transparent border-r-transparent mx-auto"
-        style={{ borderTopColor: accentColor }}
+        style={{ borderTopColor: pinColor }}
       />
     </div>
   )
@@ -70,17 +75,20 @@ function ThreadPanel({
   thread,
   onClose,
   onReply,
+  onResolve,
   accentColor,
 }: {
   thread: Comment[]
   onClose: () => void
   onReply: (text: string, author: string) => Promise<void> | void
+  onResolve: (resolved: boolean) => Promise<void> | void
   accentColor: string
 }) {
   const [replyText, setReplyText] = useState("")
   const [author, setAuthor] = useState(getStoredAuthor)
   const [sending, setSending] = useState(false)
   const root = thread[0]
+  const resolved = !!root.resolved
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -107,11 +115,11 @@ function ThreadPanel({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-gray-50 px-4">
+        <div className={`flex-1 overflow-y-auto divide-y divide-gray-50 px-4 ${resolved ? "opacity-50" : ""}`}>
           {thread.map((c) => (
             <div key={c.id} className="py-3">
               <div className="flex items-center gap-2 mb-1">
-                <span className="text-xs font-semibold text-gray-900">{c.author}</span>
+                <span className={`text-xs font-semibold ${resolved ? "text-gray-500" : "text-gray-900"}`}>{c.author}</span>
                 <span className="text-[10px] text-gray-400">
                   {new Date(c.createdAt).toLocaleDateString("en-GB", {
                     day: "numeric",
@@ -121,41 +129,69 @@ function ThreadPanel({
                   })}
                 </span>
               </div>
-              <p className="text-sm text-gray-700 leading-snug">{c.text}</p>
+              <p className={`text-sm leading-snug ${resolved ? "text-gray-400" : "text-gray-700"}`}>{c.text}</p>
             </div>
           ))}
         </div>
 
-        <form onSubmit={handleSubmit} className="border-t border-gray-100 p-3 space-y-2 bg-gray-50">
-          {!getStoredAuthor() && (
+        <div className="border-t border-gray-100 px-4 py-2 bg-gray-50">
+          <label className="flex items-center gap-2 cursor-pointer select-none">
             <input
-              type="text"
-              placeholder="Your name"
-              value={author}
-              onChange={(e) => setAuthor(e.target.value)}
-              className="w-full px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
-              style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
+              type="checkbox"
+              checked={resolved}
+              onChange={(e) => onResolve(e.target.checked)}
+              className="w-4 h-4 rounded border-gray-300 cursor-pointer"
+              style={{ accentColor }}
             />
+            <span className={`text-xs font-medium ${resolved ? "text-gray-500" : "text-gray-600"}`}>
+              {resolved ? "Resolved" : "Mark as resolved"}
+            </span>
+          </label>
+          {resolved && root.resolvedBy && root.resolvedAt && (
+            <p className="text-[10px] text-gray-400 mt-1 ml-6">
+              Resolved by {root.resolvedBy} on{" "}
+              {new Date(root.resolvedAt).toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </p>
           )}
-          <div className="flex gap-2">
-            <input
-              type="text"
-              placeholder="Reply..."
-              value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-              className="flex-1 px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
-              style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
-            />
-            <button
-              type="submit"
-              disabled={!replyText.trim() || !author.trim() || sending}
-              className="px-3 py-1.5 text-sm font-medium text-white rounded-lg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              style={{ backgroundColor: accentColor }}
-            >
-              {sending ? "..." : "Send"}
-            </button>
-          </div>
-        </form>
+        </div>
+
+        {!resolved && (
+          <form onSubmit={handleSubmit} className="border-t border-gray-100 p-3 space-y-2 bg-gray-50">
+            {!getStoredAuthor() && (
+              <input
+                type="text"
+                placeholder="Your name"
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+                className="w-full px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
+                style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
+              />
+            )}
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Reply..."
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                className="flex-1 px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
+                style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
+              />
+              <button
+                type="submit"
+                disabled={!replyText.trim() || !author.trim() || sending}
+                className="px-3 py-1.5 text-sm font-medium text-white rounded-lg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                style={{ backgroundColor: accentColor }}
+              >
+                {sending ? "..." : "Send"}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   )
@@ -332,6 +368,21 @@ export function CommentWidget({
     if (res.ok) loadComments()
   }
 
+  async function toggleResolve(commentId: string, resolved: boolean) {
+    const author = getStoredAuthor() || "Anonymous"
+    const res = await fetch(apiPath, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        page: pathname,
+        commentId,
+        resolved,
+        resolvedBy: author,
+      }),
+    })
+    if (res.ok) loadComments()
+  }
+
   const rootComments = comments.filter((c) => c.parentId === null)
   const threads = rootComments.map((root) => {
     const replies = comments
@@ -402,6 +453,7 @@ export function CommentWidget({
               thread={thread}
               onClose={() => setOpenThreadId(null)}
               onReply={(text, author) => submitReply(thread[0].id, text, author)}
+              onResolve={(resolved) => toggleResolve(thread[0].id, resolved)}
               accentColor={accentColor}
             />
           )}

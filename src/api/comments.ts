@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getComments, addComment } from "../comments"
+import { getComments, addComment, resolveComment } from "../comments"
 
 export async function GET(req: NextRequest) {
   const page = req.nextUrl.searchParams.get("page")
@@ -111,6 +111,22 @@ export async function POST(req: NextRequest) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(card),
     }).catch(() => {})
+  }
+
+  return NextResponse.json(comment)
+}
+
+export async function PATCH(req: NextRequest) {
+  const body = await req.json()
+  const { page, commentId, resolved, resolvedBy } = body
+
+  if (!page || !commentId || typeof resolved !== "boolean") {
+    return NextResponse.json({ error: "page, commentId, resolved required" }, { status: 400 })
+  }
+
+  const comment = await resolveComment(page, commentId, resolved, resolvedBy)
+  if (!comment) {
+    return NextResponse.json({ error: "comment not found" }, { status: 404 })
   }
 
   return NextResponse.json(comment)

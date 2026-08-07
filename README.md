@@ -49,7 +49,7 @@ export default function RootLayout({ children }) {
 
 ```ts
 // app/api/comments/route.ts
-export { GET, POST } from "comment-widget/api/comments"
+export { GET, POST, PATCH } from "comment-widget/api/comments"
 
 // app/api/comments/clear/route.ts
 export { DELETE } from "comment-widget/api/clear"

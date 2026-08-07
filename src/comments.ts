@@ -10,6 +10,9 @@ export type Comment = {
   yOffset: number
   createdAt: string
   parentId: string | null
+  resolved?: boolean
+  resolvedBy?: string
+  resolvedAt?: string
 }
 
 function commentKey(page: string) {
@@ -69,6 +72,18 @@ export async function addComment(
   const existing = await getComments(page)
   existing.push(comment)
   await redis.set(commentKey(page), existing)
+  return comment
+}
+
+export async function resolveComment(page: string, commentId: string, resolved: boolean, resolvedBy?: string): Promise<Comment | null> {
+  const redis = createRedis()
+  const comments = await getComments(page)
+  const comment = comments.find((c) => c.id === commentId)
+  if (!comment) return null
+  comment.resolved = resolved
+  comment.resolvedBy = resolved ? resolvedBy : undefined
+  comment.resolvedAt = resolved ? new Date().toISOString() : undefined
+  await redis.set(commentKey(page), comments)
   return comment
 }
 

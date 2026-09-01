@@ -64,6 +64,17 @@ export { DELETE } from "comment-widget/api/clear"
 | `COMMENT_NAMESPACE` | No | Key prefix to isolate comments per app when sharing one Upstash instance (default: `"default"`) |
 | `COMMENT_WEBHOOK_URL` | No | Teams incoming webhook URL for notifications |
 
+## When the page changes underneath a comment
+
+A comment is anchored to the DOM: first by CSS selector, then by searching for the text it was
+left on. When a page is rewritten both can fail — the comment is then *unanchored*, and there is
+no honest place on the page to pin it.
+
+Unanchored comments are not drawn as pins. They are gathered into an amber tray, opened from the
+`N unanchored` button next to the comment controls, which quotes the text each one was written
+about and still allows replying and resolving. Nothing is lost and nothing is hidden; a comment
+just stops pretending to point at words that are no longer there.
+
 ## Props
 
 ```tsx

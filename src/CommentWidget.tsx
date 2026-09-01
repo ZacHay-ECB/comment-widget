@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react"
 import { usePathname } from "next/navigation"
 import { captureAnchor, resolveAnchor, type AnchorData, type ResolvedPosition } from "./anchor"
 
@@ -30,6 +30,26 @@ function getStoredAuthor() {
 }
 function setStoredAuthor(name: string) {
   localStorage.setItem(AUTHOR_KEY, name)
+}
+
+// useLayoutEffect on the client so positions are right on the first paint; useEffect on the
+// server, where it never runs and React would warn about the layout variant.
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect
+
+const NO_POSITIONS: Map<string, ResolvedPosition> = new Map()
+
+/** One shared object rather than a fresh literal per call, so identity is stable. */
+const UNRESOLVED_POSITION: ResolvedPosition = { xPercent: 50, pageY: 0, status: "orphaned" }
+
+function samePositions(a: Map<string, ResolvedPosition>, b: Map<string, ResolvedPosition>) {
+  if (a.size !== b.size) return false
+  for (const [id, pos] of b) {
+    const prev = a.get(id)
+    if (!prev || prev.pageY !== pos.pageY || prev.xPercent !== pos.xPercent || prev.status !== pos.status) {
+      return false
+    }
+  }
+  return true
 }
 
 // --- Pin component ---
@@ -76,19 +96,24 @@ function CommentPin({
   )
 }
 
-// --- Thread panel ---
+// --- Thread card ---
 
-function ThreadPanel({
+/**
+ * The card itself, with no opinion about where it sits. Used both by the pin's popover and
+ * by the unanchored tray, so replying and resolving work identically in either place.
+ */
+function ThreadCard({
   thread,
-  position,
+  unanchored,
   onClose,
   onReply,
   onResolve,
   accentColor,
 }: {
   thread: Comment[]
-  position: ResolvedPosition
-  onClose: () => void
+  unanchored: boolean
+  /** Omit to render the card without a close button (the tray closes as a whole). */
+  onClose?: () => void
   onReply: (text: string, author: string) => Promise<void> | void
   onResolve: (resolved: boolean) => Promise<void> | void
   accentColor: string
@@ -110,99 +135,130 @@ function ThreadPanel({
   }
 
   return (
-    <div
-      className="absolute z-50 -translate-x-1/2"
-      style={{ left: `${position.xPercent}%`, top: position.pageY + 8 }}
-    >
-      <div className="bg-white border border-gray-200 rounded-xl shadow-2xl w-80 max-h-96 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-gray-50">
-          <span className="text-xs text-gray-500 font-medium">
-            {thread.length} {thread.length === 1 ? "comment" : "comments"}
-            {position.status === "orphaned" && " (unanchored)"}
-          </span>
+    <div className="bg-white border border-gray-200 rounded-xl w-full max-h-96 flex flex-col overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-gray-50">
+        <span className="text-xs text-gray-500 font-medium">
+          {thread.length} {thread.length === 1 ? "comment" : "comments"}
+          {unanchored && " (unanchored)"}
+        </span>
+        {onClose && (
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">
             &times;
           </button>
-        </div>
-
-        <div className={`flex-1 overflow-y-auto divide-y divide-gray-50 px-4 ${resolved ? "opacity-50" : ""}`}>
-          {thread.map((c) => (
-            <div key={c.id} className="py-3">
-              <div className="flex items-center gap-2 mb-1">
-                <span className={`text-xs font-semibold ${resolved ? "text-gray-500" : "text-gray-900"}`}>{c.author}</span>
-                <span className="text-[10px] text-gray-400">
-                  {new Date(c.createdAt).toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-              </div>
-              <p className={`text-sm leading-snug ${resolved ? "text-gray-400" : "text-gray-700"}`}>{c.text}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="border-t border-gray-100 px-4 py-2 bg-gray-50">
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={resolved}
-              onChange={(e) => onResolve(e.target.checked)}
-              className="w-4 h-4 rounded border-gray-300 cursor-pointer"
-              style={{ accentColor }}
-            />
-            <span className={`text-xs font-medium ${resolved ? "text-gray-500" : "text-gray-600"}`}>
-              {resolved ? "Resolved" : "Mark as resolved"}
-            </span>
-          </label>
-          {resolved && root.resolvedBy && root.resolvedAt && (
-            <p className="text-[10px] text-gray-400 mt-1 ml-6">
-              Resolved by {root.resolvedBy} on{" "}
-              {new Date(root.resolvedAt).toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "short",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </p>
-          )}
-        </div>
-
-        {!resolved && (
-          <form onSubmit={handleSubmit} className="border-t border-gray-100 p-3 space-y-2 bg-gray-50">
-            {!getStoredAuthor() && (
-              <input
-                type="text"
-                placeholder="Your name"
-                value={author}
-                onChange={(e) => setAuthor(e.target.value)}
-                className="w-full px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
-                style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
-              />
-            )}
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="Reply..."
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                className="flex-1 px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
-                style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
-              />
-              <button
-                type="submit"
-                disabled={!replyText.trim() || !author.trim() || sending}
-                className="px-3 py-1.5 text-sm font-medium text-white rounded-lg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                style={{ backgroundColor: accentColor }}
-              >
-                {sending ? "..." : "Send"}
-              </button>
-            </div>
-          </form>
         )}
       </div>
+
+      <div className={`flex-1 overflow-y-auto divide-y divide-gray-50 px-4 ${resolved ? "opacity-50" : ""}`}>
+        {thread.map((c) => (
+          <div key={c.id} className="py-3">
+            <div className="flex items-center gap-2 mb-1">
+              <span className={`text-xs font-semibold ${resolved ? "text-gray-500" : "text-gray-900"}`}>{c.author}</span>
+              <span className="text-[10px] text-gray-400">
+                {new Date(c.createdAt).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            </div>
+            <p className={`text-sm leading-snug ${resolved ? "text-gray-400" : "text-gray-700"}`}>{c.text}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="border-t border-gray-100 px-4 py-2 bg-gray-50">
+        <label className="flex items-center gap-2 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={resolved}
+            onChange={(e) => onResolve(e.target.checked)}
+            className="w-4 h-4 rounded border-gray-300 cursor-pointer"
+            style={{ accentColor }}
+          />
+          <span className={`text-xs font-medium ${resolved ? "text-gray-500" : "text-gray-600"}`}>
+            {resolved ? "Resolved" : "Mark as resolved"}
+          </span>
+        </label>
+        {resolved && root.resolvedBy && root.resolvedAt && (
+          <p className="text-[10px] text-gray-400 mt-1 ml-6">
+            Resolved by {root.resolvedBy} on{" "}
+            {new Date(root.resolvedAt).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </p>
+        )}
+      </div>
+
+      {!resolved && (
+        <form onSubmit={handleSubmit} className="border-t border-gray-100 p-3 space-y-2 bg-gray-50">
+          {!getStoredAuthor() && (
+            <input
+              type="text"
+              placeholder="Your name"
+              value={author}
+              onChange={(e) => setAuthor(e.target.value)}
+              className="w-full px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
+              style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
+            />
+          )}
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder="Reply..."
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              className="flex-1 px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:border-transparent"
+              style={{ "--tw-ring-color": accentColor } as React.CSSProperties}
+            />
+            <button
+              type="submit"
+              disabled={!replyText.trim() || !author.trim() || sending}
+              className="px-3 py-1.5 text-sm font-medium text-white rounded-lg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              style={{ backgroundColor: accentColor }}
+            >
+              {sending ? "..." : "Send"}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}
+
+// --- Thread panel (a card pinned to its anchor) ---
+
+function ThreadPanel({
+  thread,
+  position,
+  onClose,
+  onReply,
+  onResolve,
+  accentColor,
+}: {
+  thread: Comment[]
+  position: ResolvedPosition
+  onClose: () => void
+  onReply: (text: string, author: string) => Promise<void> | void
+  onResolve: (resolved: boolean) => Promise<void> | void
+  accentColor: string
+}) {
+  return (
+    <div
+      className="absolute z-50 -translate-x-1/2 w-80 rounded-xl shadow-2xl"
+      style={{ left: `${position.xPercent}%`, top: position.pageY + 8 }}
+    >
+      <ThreadCard
+        thread={thread}
+        unanchored={position.status === "orphaned"}
+        onClose={onClose}
+        onReply={onReply}
+        onResolve={onResolve}
+        accentColor={accentColor}
+      />
     </div>
   )
 }
@@ -283,6 +339,131 @@ function NewCommentForm({
   )
 }
 
+// --- Unanchored tray ---
+
+const AMBER = "#f59e0b"
+const AMBER_BG = "#fffbeb"
+const AMBER_BORDER = "#fde68a"
+const AMBER_TEXT = "#92400e"
+
+function formatStamp(iso: string) {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+/**
+ * Where comments go when their anchor no longer exists.
+ *
+ * A page under review gets rewritten, and a comment left on text that has since changed has
+ * nowhere honest to sit: any pin we drew for it would claim a relationship to the words
+ * underneath it that is not true. So they are gathered here instead — a docked list that says
+ * plainly what happened and quotes the text each one was left on.
+ */
+function UnanchoredTray({
+  threads,
+  openThreadId,
+  onToggleThread,
+  onClose,
+  onReply,
+  onResolve,
+  accentColor,
+}: {
+  threads: Comment[][]
+  openThreadId: string | null
+  onToggleThread: (rootId: string) => void
+  onClose: () => void
+  onReply: (rootId: string, text: string, author: string) => Promise<void> | void
+  onResolve: (rootId: string, resolved: boolean) => Promise<void> | void
+  accentColor: string
+}) {
+  return (
+    <div
+      className="fixed bottom-20 right-5 z-50 w-80 max-h-[70vh] flex flex-col rounded-xl border shadow-2xl bg-white overflow-hidden"
+      style={{ borderColor: AMBER }}
+    >
+      <div
+        className="flex items-center justify-between px-4 py-2.5 border-b"
+        style={{ backgroundColor: AMBER_BG, borderColor: AMBER_BORDER }}
+      >
+        <span className="text-xs font-semibold" style={{ color: AMBER_TEXT }}>
+          {`${threads.length} unanchored ${threads.length === 1 ? "comment" : "comments"}`}
+        </span>
+        <button
+          onClick={onClose}
+          className="text-lg leading-none opacity-60 hover:opacity-100"
+          style={{ color: AMBER_TEXT }}
+          title="Close"
+        >
+          &times;
+        </button>
+      </div>
+
+      <p className="px-4 py-2 text-[11px] leading-snug text-gray-500 border-b border-gray-100">
+        {"These were left on text that has since changed, so there is nowhere on the page left to pin them. They are shown here with the words they were written about."}
+      </p>
+
+      <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+        {threads.map((thread) => {
+          const root = thread[0]
+          const replyCount = thread.length - 1
+          const isOpen = openThreadId === root.id
+          return (
+            <div key={root.id}>
+              <button
+                onClick={() => onToggleThread(root.id)}
+                className="w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors"
+                title={`[Unanchored] ${root.resolved ? "[Resolved] " : ""}${root.author}: ${root.text}`}
+              >
+                <div className="flex items-start gap-2">
+                  <span
+                    className="mt-1.5 w-2 h-2 rounded-full flex-none"
+                    style={{ backgroundColor: AMBER, opacity: root.resolved ? 0.4 : 1 }}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-gray-900">{root.author}</span>
+                      <span className="text-[10px] text-gray-400">{formatStamp(root.createdAt)}</span>
+                      {replyCount > 0 && (
+                        <span className="text-[10px] text-gray-400">
+                          {`${replyCount} ${replyCount === 1 ? "reply" : "replies"}`}
+                        </span>
+                      )}
+                      {root.resolved && <span className="text-[10px] text-gray-400">{"Resolved"}</span>}
+                    </div>
+                    <p className={`text-sm leading-snug ${root.resolved ? "text-gray-400" : "text-gray-700"}`}>
+                      {root.text}
+                    </p>
+                    {root.anchorText && (
+                      <p className="text-[11px] leading-snug text-gray-400 italic mt-1">
+                        {`Left on: \u201C${root.anchorText}\u201D`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-3">
+                  <ThreadCard
+                    thread={thread}
+                    unanchored
+                    onReply={(text, author) => onReply(root.id, text, author)}
+                    onResolve={(resolved) => onResolve(root.id, resolved)}
+                    accentColor={accentColor}
+                  />
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 // --- Main widget ---
 
 export type CommentWidgetProps = {
@@ -302,6 +483,7 @@ export function CommentWidget({
   const [openThreadId, setOpenThreadId] = useState<string | null>(null)
   const [newPin, setNewPin] = useState<(AnchorData & { yOffset: number }) | null>(null)
   const [pinFilter, setPinFilter] = useState<"all" | "open" | "hidden">("all")
+  const [trayOpen, setTrayOpen] = useState(false)
 
   const loadComments = useCallback(async () => {
     const res = await fetch(`${apiPath}?page=${encodeURIComponent(pathname)}`)
@@ -316,6 +498,7 @@ export function CommentWidget({
     setOpenThreadId(null)
     setNewPin(null)
     setMode("off")
+    setTrayOpen(false)
   }, [pathname])
 
   useEffect(() => {
@@ -414,21 +597,42 @@ export function CommentWidget({
   const visibleThreads =
     pinFilter === "all" ? threads : pinFilter === "open" ? openThreads : []
 
-  // Resolve positions for all visible threads
-  const resolvedPositions = useRef(new Map<string, ResolvedPosition>())
-  // Recompute when comments change
-  useEffect(() => {
-    const map = new Map<string, ResolvedPosition>()
-    for (const thread of threads) {
-      const root = thread[0]
-      map.set(root.id, resolveAnchor(root))
+  // Resolved positions live in state, not a ref. A ref written from an effect is written
+  // after the render it was meant to feed, and writing it re-renders nothing — so pins kept
+  // whatever positions the previous render had until something unrelated re-rendered the
+  // widget. The layout effect keeps the first paint after a fetch correct.
+  const [positions, setPositions] = useState<Map<string, ResolvedPosition>>(NO_POSITIONS)
+
+  useIsomorphicLayoutEffect(() => {
+    let frame = 0
+    function recompute() {
+      const next = new Map<string, ResolvedPosition>()
+      for (const c of comments) {
+        if (c.parentId === null) next.set(c.id, resolveAnchor(c))
+      }
+      setPositions((prev) => (samePositions(prev, next) ? prev : next))
     }
-    resolvedPositions.current = map
-  }, [comments]) // eslint-disable-line react-hooks/exhaustive-deps
+    recompute()
+    // Anchors are measured from the laid-out DOM, so a resize moves every one of them.
+    function onResize() {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(recompute)
+    }
+    window.addEventListener("resize", onResize)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("resize", onResize)
+    }
+  }, [comments])
 
   function getPosition(rootId: string): ResolvedPosition {
-    return resolvedPositions.current.get(rootId) ?? { xPercent: 50, pageY: 0, status: "orphaned" }
+    return positions.get(rootId) ?? UNRESOLVED_POSITION
   }
+
+  // Anchored threads get a pin on the page; the rest are gathered in the tray, where they
+  // can be read and replied to without pretending to point at anything.
+  const anchoredThreads = visibleThreads.filter((t) => getPosition(t[0].id).status !== "orphaned")
+  const unanchoredThreads = visibleThreads.filter((t) => getPosition(t[0].id).status === "orphaned")
 
   return (
     <div data-comment-widget>
@@ -440,6 +644,28 @@ export function CommentWidget({
               <span className="text-gray-400">{resolvedCount} resolved</span>
             )}
           </div>
+        )}
+        {unanchoredThreads.length > 0 && (
+          <button
+            onClick={() => {
+              const next = !trayOpen
+              setTrayOpen(next)
+              // One loose comment: open it rather than make the reader click twice.
+              if (next && unanchoredThreads.length === 1) setOpenThreadId(unanchoredThreads[0][0].id)
+            }}
+            className="h-10 px-3 rounded-full text-xs font-medium shadow-lg border flex items-center gap-1.5"
+            style={{
+              backgroundColor: trayOpen ? AMBER : AMBER_BG,
+              borderColor: AMBER,
+              color: trayOpen ? "#ffffff" : AMBER_TEXT,
+            }}
+            title={`[Unanchored] ${unanchoredThreads.length} ${
+              unanchoredThreads.length === 1 ? "comment is" : "comments are"
+            } no longer attached to anything on this page \u2014 click to read`}
+          >
+            <span aria-hidden>{"\u26A0"}</span>
+            <span>{`${unanchoredThreads.length} unanchored`}</span>
+          </button>
         )}
         {hasComments && (
           <div className="flex items-center bg-white border border-gray-200 rounded-full shadow-lg overflow-hidden h-10">
@@ -502,7 +728,7 @@ export function CommentWidget({
         </div>
       )}
 
-      {visibleThreads.map((thread) => {
+      {anchoredThreads.map((thread) => {
         const pos = getPosition(thread[0].id)
         return (
           <div key={thread[0].id}>
@@ -528,6 +754,18 @@ export function CommentWidget({
           </div>
         )
       })}
+
+      {trayOpen && unanchoredThreads.length > 0 && (
+        <UnanchoredTray
+          threads={unanchoredThreads}
+          openThreadId={openThreadId}
+          onToggleThread={(rootId) => setOpenThreadId(openThreadId === rootId ? null : rootId)}
+          onClose={() => setTrayOpen(false)}
+          onReply={(rootId, text, author) => submitReply(rootId, text, author)}
+          onResolve={(rootId, resolved) => toggleResolve(rootId, resolved)}
+          accentColor={accentColor}
+        />
+      )}
 
       {newPin && (
         <NewCommentForm

@@ -59,10 +59,29 @@ export { DELETE } from "comment-widget/api/clear"
 
 | Variable | Required | Description |
 |---|---|---|
-| `KV_REST_API_URL` | Yes | Upstash Redis REST URL |
-| `KV_REST_API_TOKEN` | Yes | Upstash Redis REST token |
-| `COMMENT_NAMESPACE` | No | Key prefix to isolate comments per app when sharing one Upstash instance (default: `"default"`) |
+| `COMMENT_STORE` | No | `firestore` to keep comments in Firestore; anything else (the default) uses Upstash Redis |
+| `KV_REST_API_URL` | With Redis | Upstash Redis REST URL |
+| `KV_REST_API_TOKEN` | With Redis | Upstash Redis REST token |
+| `COMMENT_NAMESPACE` | No | Keeps each app's comments apart when several share one store (default: `"default"`) |
 | `COMMENT_WEBHOOK_URL` | No | Teams incoming webhook URL for notifications |
+| `COMMENT_SITE_URL` | No | The site's public address, including any base path, for the "Open page" link in notifications. Falls back to the Vercel production URL, then `NEXT_PUBLIC_SITE_URL` |
+
+### Storage
+
+Install the client for the store you use: `@upstash/redis` for Redis, `@google-cloud/firestore`
+for Firestore. Both are optional peer dependencies.
+
+**Redis** keeps each page's comments under `comments:<namespace>:<page>`.
+
+**Firestore** keeps them in the `comments` collection, one document per page, with fields
+`namespace`, `page` and `comments` (the same list Redis holds). The document ID is
+`<namespace>:<page>` URL-encoded, because IDs cannot contain `/`. It authenticates with the
+environment's Google credentials — on Cloud Run, the service's own account, which needs the
+Cloud Datastore User role. Writes are transactions, so simultaneous comments on one page all
+land. If the app is built by Next, add `@google-cloud/firestore` to `serverExternalPackages`.
+
+`page` is the path from `usePathname()`, which leaves out any Next `basePath`. If the app sits
+under a base path, pass `apiPath` with it included (e.g. `"/docs/api/comments"`).
 
 ## Props
 

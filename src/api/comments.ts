@@ -31,9 +31,10 @@ export async function POST(req: NextRequest) {
   const webhookUrl = process.env.COMMENT_WEBHOOK_URL
   if (webhookUrl) {
     const isReply = !!parentId
-    const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-      : process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+    const siteUrl = process.env.COMMENT_SITE_URL
+      ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+        : process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000")
     const pageUrl = `${siteUrl}${page}`
     const timestamp = new Date().toLocaleString("en-GB", {
       day: "numeric", month: "short", year: "numeric",

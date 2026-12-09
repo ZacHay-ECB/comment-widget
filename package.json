@@ -1,6 +1,6 @@
 {
   "name": "comment-widget",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -25,13 +25,26 @@
     "prepare": "tsc"
   },
   "peerDependencies": {
+    "@google-cloud/firestore": ">=7.0.0",
     "@upstash/redis": ">=1.0.0",
     "next": ">=14.0.0",
     "react": ">=18.0.0"
   },
   "devDependencies": {
+    "@google-cloud/firestore": "^9.4.1",
     "@types/node": "^26.1.2",
     "@types/react": "^19.0.0",
+    "@upstash/redis": "^1.41.1",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
     "typescript": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@google-cloud/firestore": {
+      "optional": true
+    },
+    "@upstash/redis": {
+      "optional": true
+    }
   }
 }
